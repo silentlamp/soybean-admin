@@ -10,7 +10,7 @@ import NihopiUsersPanel from './nihopi-users-panel.vue';
 
 defineOptions({ name: 'MacpOperationPanel' });
 
-const props = defineProps<{ app: ManagedApp }>();
+const props = defineProps<{ app: ManagedApp; embedded?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 
 const catalog = ref<Operation[]>([]);
@@ -235,13 +235,13 @@ function confirmWrite() {
 </script>
 
 <template>
-  <NCard :title="`${app.name} operations`" :bordered="false" class="card-wrapper">
+  <NCard :title="embedded ? 'Published operations' : `${app.name} operations`" :bordered="false" class="card-wrapper">
     <template #header-extra>
       <NSpace>
         <NButton size="small" secondary :loading="loading" :disabled="running" @click="revision += 1">
           Refresh catalog
         </NButton>
-        <NButton size="small" quaternary :disabled="running" @click="emit('close')">Close</NButton>
+        <NButton v-if="!embedded" size="small" quaternary :disabled="running" @click="emit('close')">Close</NButton>
       </NSpace>
     </template>
 

@@ -20,5 +20,9 @@ export const views: Record<LastLevelRouteKey, RouteComponent | (() => Promise<Ro
   500: () => import("@/views/_builtin/500/index.vue"),
   "iframe-page": () => import("@/views/_builtin/iframe-page/[url].vue"),
   login: () => import("@/views/_builtin/login/index.vue"),
+  applications: () => import("@/views/applications/index.vue"),
+  audit: () => import("@/views/audit/index.vue"),
   home: () => import("@/views/home/index.vue"),
+  operators: () => import("@/views/operators/index.vue"),
+  workspaces: () => import("@/views/workspaces/index.vue"),
 };

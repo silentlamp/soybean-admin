@@ -224,7 +224,11 @@
     "500": "Server Error",
     "login": "Login",
     "iframe-page": "Iframe",
-    "home": "Applications"
+    "home": "Dashboard",
+    "applications": "Applications",
+    "workspaces": "Workspaces",
+    "operators": "Operators",
+    "audit": "Audit log"
   },
   "page": {
     "login": {

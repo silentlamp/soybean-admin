@@ -46,6 +46,10 @@ export function createRouteGuard(router: Router) {
       return { name: loginRoute, query: { redirect: to.fullPath } };
     }
 
+    if (authStore.userInfo.passwordChangeRequired && to.name !== 'home') {
+      return { name: 'home' };
+    }
+
     // if the user is logged in but does not have authorization, then switch to the 403 page
     if (!hasAuth) {
       return { name: noAuthorizationRoute };

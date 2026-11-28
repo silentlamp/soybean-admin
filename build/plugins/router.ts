@@ -31,6 +31,15 @@ export function setupElegantRouter() {
         i18nKey: `route.${key}` as App.I18n.I18nKey
       };
 
+      const consolePages: Record<string, { icon: string; order: number; roles?: string[] }> = {
+        home: { icon: 'mdi:monitor-dashboard', order: 1 },
+        applications: { icon: 'mdi:apps', order: 2 },
+        workspaces: { icon: 'mdi:view-grid-outline', order: 3 },
+        operators: { icon: 'mdi:account-group-outline', order: 4, roles: ['1'] },
+        audit: { icon: 'mdi:clipboard-text-clock-outline', order: 5, roles: ['1'] }
+      };
+      Object.assign(meta, consolePages[key]);
+
       if (constantRoutes.includes(key)) {
         meta.constant = true;
       }

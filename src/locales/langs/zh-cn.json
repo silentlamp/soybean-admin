@@ -224,7 +224,11 @@
     "500": "服务器错误",
     "login": "登录",
     "iframe-page": "外链页面",
-    "home": "应用"
+    "home": "控制台",
+    "applications": "应用",
+    "workspaces": "工作区",
+    "operators": "操作员",
+    "audit": "审计日志"
   },
   "page": {
     "login": {
