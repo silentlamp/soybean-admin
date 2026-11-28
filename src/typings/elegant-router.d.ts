@@ -20,9 +20,13 @@ declare module "@elegant-router/types" {
     "403": "/403";
     "404": "/404";
     "500": "/500";
+    "applications": "/applications";
+    "audit": "/audit";
     "home": "/home";
     "iframe-page": "/iframe-page/:url";
     "login": "/login/:module(pwd-login|code-login|register|reset-pwd|bind-wechat)?";
+    "operators": "/operators";
+    "workspaces": "/workspaces";
   };
 
   /**
@@ -57,9 +61,13 @@ declare module "@elegant-router/types" {
     | "403"
     | "404"
     | "500"
+    | "applications"
+    | "audit"
     | "home"
     | "iframe-page"
     | "login"
+    | "operators"
+    | "workspaces"
   >;
 
   /**
@@ -81,7 +89,11 @@ declare module "@elegant-router/types" {
     | "500"
     | "iframe-page"
     | "login"
+    | "applications"
+    | "audit"
     | "home"
+    | "operators"
+    | "workspaces"
   >;
 
   /**

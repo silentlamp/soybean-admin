@@ -40,6 +40,29 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
+    name: 'applications',
+    path: '/applications',
+    component: 'layout.base$view.applications',
+    meta: {
+      title: 'applications',
+      i18nKey: 'route.applications',
+      icon: 'mdi:apps',
+      order: 2
+    }
+  },
+  {
+    name: 'audit',
+    path: '/audit',
+    component: 'layout.base$view.audit',
+    meta: {
+      title: 'audit',
+      i18nKey: 'route.audit',
+      icon: 'mdi:clipboard-text-clock-outline',
+      order: 5,
+      roles: ['1']
+    }
+  },
+  {
     name: 'home',
     path: '/home',
     component: 'layout.base$view.home',
@@ -73,6 +96,29 @@ export const generatedRoutes: GeneratedRoute[] = [
       i18nKey: 'route.login',
       constant: true,
       hideInMenu: true
+    }
+  },
+  {
+    name: 'operators',
+    path: '/operators',
+    component: 'layout.base$view.operators',
+    meta: {
+      title: 'operators',
+      i18nKey: 'route.operators',
+      icon: 'mdi:account-group-outline',
+      order: 4,
+      roles: ['1']
+    }
+  },
+  {
+    name: 'workspaces',
+    path: '/workspaces',
+    component: 'layout.base$view.workspaces',
+    meta: {
+      title: 'workspaces',
+      i18nKey: 'route.workspaces',
+      icon: 'mdi:view-grid-outline',
+      order: 3
     }
   }
 ];

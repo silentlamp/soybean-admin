@@ -6,12 +6,21 @@ export interface Workspace {
   name: string;
   description?: string;
   canManage: boolean;
+  role?: '1' | '2';
+  memberCount?: number;
+  appCount?: number;
+  enabledAppCount?: number;
+  createdAt: string;
 }
 
 export interface ManagedApp {
   id: string;
   slug: string;
   name: string;
+  workspaceId: string;
+  backendBaseUrl?: string;
+  authBasePath?: string;
+  canManage: boolean;
   enabled: boolean;
   access: 'read' | 'write';
 }
@@ -47,7 +56,7 @@ export function listWorkspaces(page: number, size: number, signal: AbortSignal) 
   return request<Page<Workspace>>({ url: '/workspaces', params: { page, size }, signal });
 }
 
-export function createWorkspace(data: { slug: string; name: string }) {
+export function createWorkspace(data: { slug: string; name: string; description?: string }) {
   return request<Workspace>({ url: '/workspaces', method: 'POST', data });
 }
 
@@ -59,7 +68,10 @@ export function listApps(workspaceId: string, page: number, size: number, signal
   });
 }
 
-export function registerApp(workspaceId: string, data: { slug: string; name: string; backendBaseUrl: string }) {
+export function registerApp(
+  workspaceId: string,
+  data: { slug: string; name: string; backendBaseUrl: string; authBasePath?: string; enabled?: boolean }
+) {
   return request<ManagedApp>({ url: `/workspaces/${encodeURIComponent(workspaceId)}/apps`, method: 'POST', data });
 }
 
