@@ -3,13 +3,13 @@ import { useRoute } from 'vue-router';
 import { defineStore } from 'pinia';
 import { useLoading } from '@sa/hooks';
 import { localStg } from '@/utils/storage';
-import { fetchGetUserInfo, fetchLogin } from '@/service/api';
+import { fetchGetUserInfo, fetchLogin, fetchLogout } from '@/service/api';
 import { $t } from '@/locales';
 import { useRouterPush } from '@/hooks/common/router';
 import { SetupStoreId } from '@/enum';
 import { useRouteStore } from '../route';
 import { useTabStore } from '../tab';
-import { clearAuthStorage, getToken } from './shared';
+import { clearAuthStorage, getToken, startAuthSession } from './shared';
 
 export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
   const route = useRoute();
@@ -20,12 +20,15 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
   const { loading: loginLoading, startLoading, endLoading } = useLoading();
 
   const token = ref('');
+  const loginError = ref('');
 
   const userInfo: Api.Auth.UserInfo = reactive({
     userId: '',
     userName: '',
     roles: [],
-    buttons: []
+    buttons: [],
+    canManagePlatform: false,
+    passwordChangeRequired: false
   });
 
   /** is super role in static route */
@@ -97,7 +100,9 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
    * @param [redirect=true] Whether to redirect after login. Default is `true`
    */
   async function login(userName: string, password: string, redirect = true) {
+    if (loginLoading.value) return;
     startLoading();
+    loginError.value = '';
 
     const { data: loginToken, error } = await fetchLogin(userName, password);
 
@@ -121,28 +126,33 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
           duration: 4500
         });
       }
+      if (!pass) loginError.value = 'Could not load the operator profile.';
     } else {
-      resetStore();
+      loginError.value = error.code === 'M0203' ? 'Incorrect email or password.' : error.message;
     }
 
     endLoading();
   }
 
-  async function loginByToken(loginToken: Api.Auth.LoginToken) {
-    // 1. stored in the localStorage, the later requests need it in headers
-    localStg.set('token', loginToken.token);
-    localStg.set('refreshToken', loginToken.refreshToken);
+  async function loginByToken(loginToken: { access_token: string; refresh_token: string }) {
+    startAuthSession({ token: loginToken.access_token, refreshToken: loginToken.refresh_token });
 
     // 2. get user info
     const pass = await getUserInfo();
 
     if (pass) {
-      token.value = loginToken.token;
+      token.value = getToken();
 
       return true;
     }
 
+    clearAuthStorage();
     return false;
+  }
+
+  async function logout() {
+    await fetchLogout();
+    await resetStore();
   }
 
   async function getUserInfo() {
@@ -150,7 +160,14 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
 
     if (!error) {
       // update store
-      Object.assign(userInfo, info);
+      Object.assign(userInfo, {
+        userId: info.id,
+        userName: info.email,
+        roles: info.roles,
+        buttons: [],
+        canManagePlatform: info.canManagePlatform,
+        passwordChangeRequired: info.passwordChangeRequired
+      });
 
       return true;
     }
@@ -177,6 +194,8 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     isStaticSuper,
     isLogin,
     loginLoading,
+    loginError,
+    logout,
     resetStore,
     login,
     initUserInfo

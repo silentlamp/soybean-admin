@@ -1,3 +1,14 @@
+# Mirai Console development
+
+The product branch uses Control Plane for operator sessions and the workspace, app registry,
+and MACP operation APIs. Run Control Plane locally on port 8090, provision an operator,
+then run pnpm install and pnpm dev. The development proxy forwards API calls to Control Plane.
+The production SPA uses the same-origin /api/v1 path.
+
+The catalog panel uses the operations returned for the signed-in operator and calls Control Plane
+with the selected operation ID. Writes require confirmation. The panel shows request schemas,
+paged results, and the raw response for inspection.
+
 <div align="center">
 	<img src="https://img.soybeanjs.dev/logo-soybean-admin.svg?20261009211" width="160" />
 	<h1>SoybeanAdmin</h1>

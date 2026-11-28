@@ -1,118 +1,43 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue';
-import { loginModuleRecord } from '@/constants/app';
-import { $t } from '@/locales';
+import { reactive } from 'vue';
 import { useAuthStore } from '@/store/modules/auth';
-import { useFormRules, useNaiveForm } from '@/hooks/common/form';
-import { useRouterPush } from '@/hooks/common/router';
 
-defineOptions({
-  name: 'PwdLogin'
-});
+const auth = useAuthStore();
+const form = reactive({ email: '', password: '' });
 
-const authStore = useAuthStore();
-const { toggleLoginModule } = useRouterPush();
-const { formRef, validate } = useNaiveForm();
-
-interface FormModel {
-  userName: string;
-  password: string;
-}
-
-const model: FormModel = reactive({
-  userName: 'Soybean',
-  password: '123456'
-});
-
-const rules = computed<Record<keyof FormModel, App.Global.FormRule[]>>(() => {
-  // inside computed to make locale reactive, if not apply i18n, you can define it without computed
-  const { formRules } = useFormRules();
-
-  return {
-    userName: formRules.userName,
-    password: formRules.pwd
-  };
-});
-
-async function handleSubmit() {
-  await validate();
-  await authStore.login(model.userName, model.password);
-}
-
-type AccountKey = 'super' | 'admin' | 'user';
-
-interface Account {
-  key: AccountKey;
-  label: string;
-  userName: string;
-  password: string;
-}
-
-const accounts = computed<Account[]>(() => [
-  {
-    key: 'super',
-    label: $t('page.login.pwdLogin.superAdmin'),
-    userName: 'Super',
-    password: '123456'
-  },
-  {
-    key: 'admin',
-    label: $t('page.login.pwdLogin.admin'),
-    userName: 'Admin',
-    password: '123456'
-  },
-  {
-    key: 'user',
-    label: $t('page.login.pwdLogin.user'),
-    userName: 'User',
-    password: '123456'
-  }
-]);
-
-async function handleAccountLogin(account: Account) {
-  await authStore.login(account.userName, account.password);
+async function signIn() {
+  const email = form.email.trim();
+  if (!email || !form.password || auth.loginLoading) return;
+  await auth.login(email, form.password);
 }
 </script>
 
 <template>
-  <NForm ref="formRef" :model="model" :rules="rules" size="large" :show-label="false" @keyup.enter="handleSubmit">
-    <NFormItem path="userName">
-      <NInput v-model:value="model.userName" :placeholder="$t('page.login.common.userNamePlaceholder')" />
-    </NFormItem>
-    <NFormItem path="password">
+  <NForm :model="form" size="large" @submit.prevent="signIn">
+    <NAlert v-if="auth.loginError" class="mb-16px" type="error" role="alert">
+      {{ auth.loginError }}
+    </NAlert>
+    <NFormItem label="Email" path="email">
       <NInput
-        v-model:value="model.password"
-        type="password"
-        show-password-on="click"
-        :placeholder="$t('page.login.common.passwordPlaceholder')"
+        v-model:value="form.email"
+        placeholder="you@example.com"
+        :input-props="{
+          'aria-label': 'Email',
+          autocomplete: 'username',
+          inputmode: 'email',
+          required: true,
+          type: 'email'
+        }"
       />
     </NFormItem>
-    <NSpace vertical :size="24">
-      <div class="flex-y-center justify-between">
-        <NCheckbox>{{ $t('page.login.pwdLogin.rememberMe') }}</NCheckbox>
-        <NButton quaternary @click="toggleLoginModule('reset-pwd')">
-          {{ $t('page.login.pwdLogin.forgetPassword') }}
-        </NButton>
-      </div>
-      <NButton type="primary" size="large" round block :loading="authStore.loginLoading" @click="handleSubmit">
-        {{ $t('common.confirm') }}
-      </NButton>
-      <div class="flex-y-center justify-between gap-12px">
-        <NButton class="flex-1" block @click="toggleLoginModule('code-login')">
-          {{ $t(loginModuleRecord['code-login']) }}
-        </NButton>
-        <NButton class="flex-1" block @click="toggleLoginModule('register')">
-          {{ $t(loginModuleRecord.register) }}
-        </NButton>
-      </div>
-      <NDivider class="text-14px text-#666 !m-0">{{ $t('page.login.pwdLogin.otherAccountLogin') }}</NDivider>
-      <div class="flex-center gap-12px">
-        <NButton v-for="item in accounts" :key="item.key" type="primary" @click="handleAccountLogin(item)">
-          {{ item.label }}
-        </NButton>
-      </div>
-    </NSpace>
+    <NFormItem label="Password" path="password">
+      <NInput
+        v-model:value="form.password"
+        type="password"
+        show-password-on="click"
+        :input-props="{ 'aria-label': 'Password', autocomplete: 'current-password', required: true }"
+      />
+    </NFormItem>
+    <NButton type="primary" attr-type="submit" block :loading="auth.loginLoading">Sign in</NButton>
   </NForm>
 </template>
-
-<style scoped></style>

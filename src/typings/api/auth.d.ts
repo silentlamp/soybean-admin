@@ -15,6 +15,8 @@ declare namespace Api {
       userName: string;
       roles: string[];
       buttons: string[];
+      canManagePlatform: boolean;
+      passwordChangeRequired: boolean;
     }
   }
 }
