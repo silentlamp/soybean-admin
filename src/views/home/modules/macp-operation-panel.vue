@@ -261,7 +261,7 @@ function confirmWrite() {
           </NFormItem>
           <NCollapse class="mb-16px">
             <NCollapseItem title="Request schema" name="schema">
-              <NCode :code="schemaText" word-wrap />
+              <pre class="m-0 whitespace-pre-wrap break-all"><code>{{ schemaText }}</code></pre>
             </NCollapseItem>
           </NCollapse>
           <NButton type="primary" attr-type="submit" :loading="running" :disabled="loading">Run operation</NButton>
@@ -279,7 +279,9 @@ function confirmWrite() {
           />
           <NCollapse class="mt-8px" :default-expanded-names="resultColumns.length ? [] : ['result']">
             <NCollapseItem title="Response JSON" name="result">
-              <NScrollbar class="max-h-360px"><NCode :code="resultText" word-wrap /></NScrollbar>
+              <NScrollbar class="max-h-360px">
+                <pre class="m-0 whitespace-pre-wrap break-all"><code>{{ resultText }}</code></pre>
+              </NScrollbar>
             </NCollapseItem>
           </NCollapse>
         </div>
