@@ -3,8 +3,8 @@ import { computed, h, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { NButton, NTag } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
-import { listApps } from '@/service/api/console';
-import type { ManagedApp } from '@/service/api/console';
+import { listAppDirectory } from '@/service/api/console';
+import type { DirectoryApp } from '@/service/api/console';
 import { useConsoleQuery, useWorkspaceScope } from '@/hooks/common/console';
 import ConsolePage from '@/components/console/console-page.vue';
 import AppDetails from './modules/app-details.vue';
@@ -16,35 +16,68 @@ const {
   selected,
   options,
   select,
+  workspaces,
   loading: workspaceLoading,
   error: workspaceError,
   refresh: refreshWorkspaces
-} = useWorkspaceScope();
+} = useWorkspaceScope('all');
 const appId = computed(() => (typeof route.query.app === 'string' ? route.query.app : undefined));
+const search = computed(() => (typeof route.query.search === 'string' ? route.query.search : ''));
+const status = computed(() =>
+  route.query.status === 'enabled' || route.query.status === 'disabled' ? route.query.status : null
+);
+const queryWorkspace = computed(() => (typeof route.query.workspace === 'string' ? route.query.workspace : ''));
+const searchDraft = ref(search.value);
 const page = ref(1);
-const size = 15;
+const size = 20;
 const editorOpen = ref(false);
+const workspacePickerOpen = ref(false);
+const registrationWorkspace = ref<string | null>(null);
+const allowedWorkspaces = computed(() => workspaces.value.filter(item => item.canManage));
+const registrationOptions = computed(() => allowedWorkspaces.value.map(item => ({ label: item.name, value: item.id })));
+const statusOptions = [
+  { label: 'Enabled', value: 'enabled' },
+  { label: 'Disabled', value: 'disabled' }
+];
+const itemCount = ref(0);
 
+watch(search, value => {
+  searchDraft.value = value;
+});
 watch(
-  () => selected.value?.id,
+  [queryWorkspace, search, status],
   () => {
     page.value = 1;
-    editorOpen.value = false;
+    itemCount.value = 0;
   },
   { flush: 'sync' }
 );
-
 const { data, error, loading, refresh } = useConsoleQuery(signal =>
-  selected.value && !appId.value ? listApps(selected.value.id, page.value, size, signal) : undefined
+  appId.value
+    ? undefined
+    : listAppDirectory(
+        {
+          page: page.value,
+          size,
+          search: search.value,
+          status: status.value ?? '',
+          workspaceId: queryWorkspace.value
+        },
+        signal
+      )
 );
-const filter = ref('');
-const rows = computed(() => {
-  const search = filter.value.trim().toLowerCase();
-  return (data.value?.content ?? []).filter(row => `${row.name} ${row.slug}`.toLowerCase().includes(search));
+watch(data, value => {
+  if (!value) return;
+  itemCount.value = value.totalElements;
+  page.value = Math.min(page.value, Math.max(1, Math.ceil(value.totalElements / size)));
 });
 
-function openApp(app: ManagedApp) {
-  void router.push({ name: 'applications', query: { workspace: app.workspaceId || selected.value?.id, app: app.id } });
+function updateFilter(key: 'search' | 'status', value: string | null) {
+  void router.replace({ query: { ...route.query, [key]: value || undefined } });
+}
+
+function openApp(app: Pick<DirectoryApp, 'id'>) {
+  void router.push({ name: 'applications', query: { ...route.query, app: app.id } });
 }
 
 function closeApp() {
@@ -56,13 +89,30 @@ function refreshAll() {
   refresh();
 }
 
-const columns: DataTableColumns<ManagedApp> = [
+function openRegistration() {
+  const workspace = selected.value?.canManage
+    ? selected.value
+    : allowedWorkspaces.value.length === 1
+      ? allowedWorkspaces.value[0]
+      : undefined;
+  registrationWorkspace.value = workspace?.id ?? null;
+  if (workspace) editorOpen.value = true;
+  else workspacePickerOpen.value = true;
+}
+
+function confirmWorkspace() {
+  if (!registrationWorkspace.value) return;
+  workspacePickerOpen.value = false;
+  editorOpen.value = true;
+}
+
+const columns: DataTableColumns<DirectoryApp> = [
   {
     title: 'Application',
     key: 'name',
-    minWidth: 230,
+    minWidth: 215,
     render: row =>
-      h('div', { class: 'min-w-0' }, [
+      h('div', [
         h(
           NButton,
           { text: true, type: 'primary', class: 'font-semibold', onClick: () => openApp(row) },
@@ -71,6 +121,7 @@ const columns: DataTableColumns<ManagedApp> = [
         h('div', { class: 'text-12px opacity-65' }, row.slug)
       ])
   },
+  { title: 'Workspace', key: 'workspaceName', minWidth: 145, ellipsis: { tooltip: true } },
   {
     title: 'Status',
     key: 'enabled',
@@ -83,98 +134,134 @@ const columns: DataTableColumns<ManagedApp> = [
   {
     title: 'Your access',
     key: 'access',
-    width: 140,
+    width: 122,
     render: row => (row.access === 'write' ? 'Read + write' : 'Read only')
-  },
-  {
-    title: 'Backend',
-    key: 'backendBaseUrl',
-    minWidth: 210,
-    ellipsis: { tooltip: true },
-    render: row => row.backendBaseUrl || '—'
   },
   {
     title: 'Actions',
     key: 'actions',
-    width: 130,
+    width: 110,
     render: row => h(NButton, { size: 'small', secondary: true, onClick: () => openApp(row) }, () => 'Open app')
   }
 ];
 </script>
 
 <template>
-  <ConsolePage
-    title="Applications"
-    description="Open app operations, manage integrations, and assign access."
-    icon="mdi:apps"
-  >
+  <ConsolePage title="Applications" description="Find and manage apps across your workspaces." icon="mdi:apps">
     <template #actions>
-      <NSelect
-        :value="selected?.id"
-        :options="options"
-        filterable
-        :loading="workspaceLoading"
-        aria-label="Workspace"
-        placeholder="Select workspace"
-        class="w-210px"
-        @update:value="select"
-      />
-      <NButton v-if="selected?.canManage && !appId" type="primary" @click="editorOpen = true">
+      <NButton v-if="allowedWorkspaces.length && !appId" type="primary" @click="openRegistration">
         <template #icon><SvgIcon icon="mdi:plus" /></template>
         Register app
       </NButton>
     </template>
-    <NAlert v-if="workspaceError" type="error" role="alert">{{ workspaceError }}</NAlert>
+    <NAlert v-if="workspaceError" type="warning" role="alert">
+      {{ workspaceError }}
+      <NButton text @click="refreshWorkspaces">Retry workspace list</NButton>
+    </NAlert>
     <AppDetails v-if="appId" :key="appId" :app-id="appId" @close="closeApp" @changed="refreshAll" />
     <NCard v-else :bordered="false" class="card-wrapper">
-      <div class="mb-14px flex flex-wrap items-center justify-between gap-8px">
+      <div class="mb-16px flex flex-wrap items-center justify-between gap-12px">
         <div>
           <h2 class="m-0 text-19px font-semibold">
-            {{ selected?.name ? `${selected.name} applications` : 'Application directory' }}
+            {{ selected?.name || (queryWorkspace ? 'Workspace applications' : 'All applications') }}
           </h2>
-          <NText v-if="data" depth="3">{{ data.totalElements }} available</NText>
+          <NText v-if="data" depth="3">
+            {{ data.totalElements }} {{ search || status ? 'matching apps' : 'apps' }}
+          </NText>
         </div>
-        <div class="flex flex-wrap gap-8px">
-          <NInput
-            v-model:value="filter"
-            class="w-220px max-w-full"
-            clearable
-            placeholder="Filter this page"
-            aria-label="Filter applications"
-          >
-            <template #prefix><SvgIcon icon="mdi:magnify" /></template>
-          </NInput>
-          <NButton secondary :loading="loading" @click="refreshAll">
-            <template #icon><SvgIcon icon="mdi:refresh" /></template>
-            Refresh
-          </NButton>
-        </div>
+        <NButton secondary :loading="loading" @click="refreshAll">
+          <template #icon><SvgIcon icon="mdi:refresh" /></template>
+          Refresh
+        </NButton>
       </div>
-      <NAlert v-if="error" type="error" role="alert" class="mb-12px">{{ error }}</NAlert>
+      <form
+        class="mb-16px flex flex-wrap items-center gap-8px"
+        @submit.prevent="updateFilter('search', searchDraft.trim())"
+      >
+        <NInput
+          v-model:value="searchDraft"
+          maxlength="120"
+          clearable
+          placeholder="Search app, slug or workspace"
+          aria-label="Search applications"
+          class="w-260px max-w-full"
+          @clear="updateFilter('search', null)"
+        >
+          <template #prefix><SvgIcon icon="mdi:magnify" /></template>
+        </NInput>
+        <NButton secondary attr-type="submit">Search</NButton>
+        <NSelect
+          :value="queryWorkspace || null"
+          :options="options"
+          filterable
+          clearable
+          :loading="workspaceLoading"
+          placeholder="All workspaces"
+          aria-label="Workspace filter"
+          class="w-185px max-w-full"
+          @update:value="select"
+        />
+        <NSelect
+          :value="status"
+          :options="statusOptions"
+          clearable
+          placeholder="All statuses"
+          aria-label="Status filter"
+          class="w-135px max-w-full"
+          @update:value="updateFilter('status', $event)"
+        />
+      </form>
+      <NAlert v-if="error" type="error" role="alert" class="mb-12px">
+        {{ error }}
+        <NButton text @click="refresh">Retry</NButton>
+      </NAlert>
       <NDataTable
-        v-if="selected"
         remote
         :columns="columns"
-        :data="rows"
+        :data="data?.content ?? []"
         :row-key="row => row.id"
         :loading="loading"
-        :scroll-x="820"
-        :pagination="{ page, pageSize: size, itemCount: data?.totalElements ?? 0 }"
+        :scroll-x="720"
+        :pagination="{ page, pageSize: size, itemCount }"
         @update:page="page = $event"
       >
         <template #empty>
-          <NEmpty :description="filter ? 'No matches on this page' : 'No applications available'" />
+          <NEmpty
+            :description="
+              error
+                ? 'Could not load applications'
+                : search || status || queryWorkspace
+                  ? 'No matching applications'
+                  : 'No applications available'
+            "
+          />
         </template>
       </NDataTable>
-      <NEmpty v-else-if="!workspaceLoading" description="Select a workspace to view applications">
-        <template #extra><RouterLink :to="{ name: 'workspaces' }">Open workspaces</RouterLink></template>
-      </NEmpty>
     </NCard>
+    <NModal
+      v-model:show="workspacePickerOpen"
+      preset="card"
+      title="Register app"
+      class="w-440px max-w-[calc(100vw-32px)]"
+    >
+      <NForm @submit.prevent="confirmWorkspace">
+        <NFormItem label="Workspace">
+          <NSelect
+            v-model:value="registrationWorkspace"
+            :options="registrationOptions"
+            filterable
+            placeholder="Choose the app's workspace"
+            aria-label="Registration workspace"
+          />
+        </NFormItem>
+        <NButton type="primary" attr-type="submit" :disabled="!registrationWorkspace">Continue</NButton>
+      </NForm>
+    </NModal>
     <AppEditor
-      v-if="selected?.canManage"
-      :key="selected.id"
+      v-if="registrationWorkspace"
+      :key="registrationWorkspace"
       v-model:show="editorOpen"
-      :workspace-id="selected.id"
+      :workspace-id="registrationWorkspace"
       @saved="openApp"
     />
   </ConsolePage>

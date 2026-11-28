@@ -30,6 +30,17 @@ export interface Page<T> {
   totalElements: number;
 }
 
+export type DirectoryApp = Pick<ManagedApp, 'id' | 'slug' | 'name' | 'workspaceId' | 'enabled' | 'access'> & {
+  workspaceName: string;
+};
+
+export function listAppDirectory(
+  params: { page: number; size: number; search?: string; workspaceId?: string; status?: string },
+  signal: AbortSignal
+) {
+  return request<Page<DirectoryApp> & { enabledCount: number }>({ url: '/apps', params, signal });
+}
+
 export interface Descriptor {
   protocolVersion: string;
   name: string;
@@ -58,14 +69,6 @@ export function listWorkspaces(page: number, size: number, signal: AbortSignal) 
 
 export function createWorkspace(data: { slug: string; name: string; description?: string }) {
   return request<Workspace>({ url: '/workspaces', method: 'POST', data });
-}
-
-export function listApps(workspaceId: string, page: number, size: number, signal: AbortSignal) {
-  return request<Page<ManagedApp>>({
-    url: `/workspaces/${encodeURIComponent(workspaceId)}/apps`,
-    params: { page, size },
-    signal
-  });
 }
 
 export function registerApp(

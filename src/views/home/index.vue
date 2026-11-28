@@ -1,54 +1,66 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { listApps } from '@/service/api/console';
+import { computed, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { listAppDirectory } from '@/service/api/console';
 import { listAudit, listOperators } from '@/service/api/console-admin';
 import { useAuthStore } from '@/store/modules/auth';
-import { allPages, useConsoleQuery, useWorkspaceScope } from '@/hooks/common/console';
+import { useConsoleQuery, useWorkspaceScope } from '@/hooks/common/console';
 import ConsolePage from '@/components/console/console-page.vue';
 import { auditLabel, formatConsoleDate } from '@/components/console/labels';
 import OperatorPassword from './modules/operator-password.vue';
 
 const auth = useAuthStore();
-const { workspaces, selected, options, select, loading, error, refresh } = useWorkspaceScope();
+const route = useRoute();
+const router = useRouter();
+const appSearch = ref('');
+const { workspaces, selected, options, select, loading, error, refresh } = useWorkspaceScope('all');
 const admin = computed(() => auth.userInfo.canManagePlatform && !auth.userInfo.passwordChangeRequired);
 const {
   data: operatorData,
   error: operatorError,
   refresh: refreshOperators
 } = useConsoleQuery(signal => (admin.value ? listOperators({ page: 1, size: 1 }, signal) : undefined));
+const workspaceId = computed(() => (typeof route.query.workspace === 'string' ? route.query.workspace : ''));
 const {
-  data: visibleApps,
+  data: portfolio,
   error: appError,
+  loading: appsLoading,
   refresh: refreshApps
-} = useConsoleQuery(signal => {
-  const workspace = selected.value;
-  if (!workspace || workspace.appCount !== undefined) return undefined;
-  return allPages(page => listApps(workspace.id, page, 100, signal), signal);
-});
-const totalApps = computed(() => selected.value?.appCount ?? visibleApps.value?.length);
-const enabledApps = computed(
-  () => selected.value?.enabledAppCount ?? visibleApps.value?.filter(app => app.enabled).length
+} = useConsoleQuery(signal =>
+  auth.userInfo.passwordChangeRequired
+    ? undefined
+    : listAppDirectory({ page: 1, size: 6, workspaceId: workspaceId.value }, signal)
 );
+const totalApps = computed(() => portfolio.value?.totalElements);
+const enabledApps = computed(() => portfolio.value?.enabledCount);
 const pausedApps = computed(() =>
-  totalApps.value === undefined || enabledApps.value === undefined ? undefined : totalApps.value - enabledApps.value
+  portfolio.value ? portfolio.value.totalElements - portfolio.value.enabledCount : undefined
 );
-const scopeQuery = computed(() => ({ workspace: selected.value?.id }));
+const scopeQuery = computed(() => ({ workspace: workspaceId.value || undefined }));
+
+function findApps() {
+  void router.push({
+    name: 'applications',
+    query: { ...scopeQuery.value, search: appSearch.value.trim() || undefined }
+  });
+}
+
 const {
   data: activity,
   loading: activityLoading,
   error: activityError,
   refresh: refreshActivity
 } = useConsoleQuery(signal =>
-  admin.value && selected.value ? listAudit({ page: 1, size: 6, workspaceId: selected.value.id }, signal) : undefined
+  admin.value ? listAudit({ page: 1, size: 6, workspaceId: workspaceId.value }, signal) : undefined
 );
 const {
   data: macpTotals,
   error: macpError,
   refresh: refreshMacp
 } = useConsoleQuery<{ success: number; failed: number }>(signal => {
-  if (!admin.value || !selected.value) return undefined;
+  if (!admin.value) return undefined;
   const since = new Date(Date.now() - 7 * 86400000).toISOString();
-  const scope = { workspaceId: selected.value.id, page: 1, size: 1, action: 'app.macp.invoke', since };
+  const scope = { workspaceId: workspaceId.value, page: 1, size: 1, action: 'app.macp.invoke', since };
   return Promise.all([listAudit({ ...scope, status: '1' }, signal), listAudit({ ...scope, status: '2' }, signal)]).then(
     ([successful, failed]) => {
       if (successful.error) return { data: null, error: successful.error };
@@ -67,7 +79,7 @@ const metricCards = computed(() =>
       route: 'workspaces'
     },
     {
-      label: selected.value?.canManage ? 'Registered apps' : 'Accessible apps',
+      label: admin.value ? 'Registered apps' : 'Accessible apps',
       value: totalApps.value,
       icon: 'mdi:apps',
       tone: 'blue',
@@ -112,16 +124,17 @@ function refreshDashboard() {
   <ConsolePage
     v-else
     title="Dashboard"
-    description="Overview of your workspaces, apps, and activity."
+    description="Track and open applications across your workspaces."
     icon="mdi:monitor-dashboard"
   >
     <template #actions>
       <NSelect
-        :value="selected?.id"
+        :value="workspaceId || null"
         :options="options"
         :loading="loading"
         filterable
-        placeholder="Select workspace"
+        clearable
+        placeholder="All workspaces"
         aria-label="Workspace"
         class="w-210px"
         @update:value="select"
@@ -134,28 +147,6 @@ function refreshDashboard() {
     <NAlert v-if="error || appError || operatorError" type="error" role="alert">
       {{ error || appError || operatorError }}
     </NAlert>
-    <section class="overview-banner">
-      <div class="overview-content">
-        <p>Mirai Console</p>
-        <h2>{{ selected?.name ?? 'Workspace overview' }}</h2>
-        <div v-if="selected" class="mt-8px text-14px text-white/80">
-          {{
-            selected.description ||
-            (selected.canManage
-              ? 'Manage the apps and people in this workspace.'
-              : 'Open the applications assigned to you.')
-          }}
-        </div>
-        <RouterLink v-if="selected" :to="{ name: 'applications', query: scopeQuery }" class="banner-link">
-          Browse applications
-          <SvgIcon icon="mdi:arrow-right" aria-hidden="true" />
-        </RouterLink>
-        <RouterLink v-else :to="{ name: 'workspaces' }" class="banner-link">
-          Open workspaces
-          <SvgIcon icon="mdi:arrow-right" aria-hidden="true" />
-        </RouterLink>
-      </div>
-    </section>
     <section class="metric-grid" aria-label="Workspace metrics">
       <RouterLink
         v-for="card in metricCards"
@@ -172,6 +163,43 @@ function refreshDashboard() {
         <SvgIcon icon="mdi:arrow-top-right" aria-hidden="true" class="metric-arrow" />
       </RouterLink>
     </section>
+    <NCard title="Applications" :bordered="false" class="card-wrapper">
+      <template #header-extra>
+        <RouterLink :to="{ name: 'applications', query: scopeQuery }" class="console-link">Open directory</RouterLink>
+      </template>
+      <form class="mb-14px flex flex-wrap items-center gap-8px" @submit.prevent="findApps">
+        <NInput
+          v-model:value="appSearch"
+          maxlength="120"
+          clearable
+          placeholder="Search app, slug or workspace"
+          aria-label="Find an application"
+          class="w-280px max-w-full"
+        >
+          <template #prefix><SvgIcon icon="mdi:magnify" /></template>
+        </NInput>
+        <NButton secondary attr-type="submit">Find apps</NButton>
+      </form>
+      <NSpin :show="appsLoading">
+        <div v-if="portfolio?.content?.length" class="app-launchers">
+          <RouterLink
+            v-for="app in portfolio.content"
+            :key="app.id"
+            :to="{ name: 'applications', query: { ...scopeQuery, app: app.id } }"
+            class="app-launcher"
+          >
+            <SvgIcon icon="mdi:apps" class="launcher-icon" aria-hidden="true" />
+            <span class="min-w-0 flex-1">
+              <strong class="block truncate">{{ app.name }}</strong>
+              <NText depth="3" class="block truncate text-12px">{{ app.workspaceName }}</NText>
+            </span>
+            <NTag v-if="!app.enabled" size="small" round>Disabled</NTag>
+            <SvgIcon icon="mdi:arrow-top-right" aria-hidden="true" />
+          </RouterLink>
+        </div>
+        <NEmpty v-else-if="!appsLoading && !appError" description="No applications available" />
+      </NSpin>
+    </NCard>
     <section class="summary-grid">
       <div class="grid gap-16px">
         <NCard title="Application status" :bordered="false" class="card-wrapper">
@@ -180,7 +208,7 @@ function refreshDashboard() {
           </template>
           <NEmpty
             v-if="totalApps === undefined || totalApps === 0"
-            :description="totalApps === 0 ? 'No apps in this workspace' : 'Select a workspace to view app status'"
+            :description="totalApps === 0 ? 'No apps in this scope' : 'App status unavailable'"
             class="py-24px"
           />
           <template v-else>
@@ -209,7 +237,7 @@ function refreshDashboard() {
             </div>
           </template>
         </NCard>
-        <NCard v-if="admin && selected" title="MACP activity" :bordered="false" class="card-wrapper">
+        <NCard v-if="admin" title="MACP activity" :bordered="false" class="card-wrapper">
           <template #header-extra><NText depth="3" class="text-12px">Last 7 days</NText></template>
           <NAlert v-if="macpError" type="error" role="alert">{{ macpError }}</NAlert>
           <div v-else class="grid grid-cols-3 gap-12px">
@@ -241,13 +269,12 @@ function refreshDashboard() {
           <NEmpty v-else description="No activity to show" class="py-24px" />
         </NSpin>
       </NCard>
-      <NCard v-else title="Workspace access" :bordered="false" class="card-wrapper">
+      <NCard v-else-if="selected" title="Workspace access" :bordered="false" class="card-wrapper">
         <p v-if="selected" class="mt-0">
           Your role is
           <strong>{{ selected.role === '1' ? 'Workspace lead' : 'Member' }}</strong>
           in {{ selected.name }}.
         </p>
-        <NEmpty v-else description="No workspace selected" />
         <RouterLink v-if="selected" :to="{ name: 'workspaces', query: scopeQuery }" class="console-link">
           Open workspace
         </RouterLink>
@@ -257,65 +284,26 @@ function refreshDashboard() {
 </template>
 
 <style scoped>
-.overview-banner {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  padding: clamp(24px, 4.5vw, 44px);
-  border-radius: 16px;
-  color: white;
-  background: linear-gradient(112deg, #342271 0%, #5242a9 61%, #3464aa 100%);
+.app-launchers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 10px;
 }
-.overview-banner::before,
-.overview-banner::after {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: auto -45px -290px auto;
-  width: 650px;
-  height: 600px;
-  border-radius: 50%;
-  border: 1px solid #ffffff35;
-  box-shadow:
-    0 0 0 34px #ffffff10,
-    0 0 0 68px #ffffff0b,
-    0 0 0 102px #ffffff06;
-  transform: rotate(-33deg);
-}
-.overview-banner::after {
-  inset: -420px 3% auto auto;
-  background: #eef3ff0b;
-}
-.overview-content {
-  max-width: 580px;
-}
-.overview-content p {
-  margin: 0 0 5px;
-  font-size: 13px;
-  color: #e1dcff;
-}
-.overview-content h2 {
-  margin: 0;
-  font-size: clamp(24px, 4vw, 40px);
-  line-height: 1.18;
-  letter-spacing: -0.04em;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-.banner-link {
-  display: inline-flex;
+.app-launcher {
+  display: flex;
+  gap: 10px;
   align-items: center;
-  gap: 8px;
-  color: #302674;
-  background: white;
-  border-radius: 7px;
-  padding: 9px 13px;
-  margin-top: 19px;
-  font-size: 13px;
-  font-weight: 650;
+  padding: 11px 12px;
+  border: 1px solid rgb(var(--base-text-color) / 0.14);
+  border-radius: 9px;
 }
-.banner-link:hover {
-  background: #f1ecff;
+.app-launcher:hover {
+  border-color: rgb(var(--primary-color));
+}
+.launcher-icon {
+  color: rgb(var(--primary-color));
+  font-size: 21px;
+  flex-shrink: 0;
 }
 .metric-grid {
   display: grid;
