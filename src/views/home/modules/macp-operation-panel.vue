@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, h, ref, watch } from 'vue';
-import { NButton, NTag } from 'naive-ui';
+import { NButton, NSpace, NTag } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import { getDescriptor, getOperations, invokeOperation } from '@/service/api/console';
 import type { Descriptor, Invocation, ManagedApp, Operation } from '@/service/api/console';
+import { describeMacpError } from '@/service/api/macp-errors';
+import NihopiUsersPanel from './nihopi-users-panel.vue';
 
 defineOptions({ name: 'MacpOperationPanel' });
 
@@ -13,12 +15,15 @@ const emit = defineEmits<{ close: [] }>();
 const catalog = ref<Operation[]>([]);
 const descriptor = ref<Descriptor>();
 const activeOperation = ref<Operation>();
+const showNihopiUsers = ref(false);
+const nihopiUsersOperationId = 'nihopi.users.list';
 const search = ref('');
 const revision = ref(0);
 const loading = ref(false);
 const catalogError = ref('');
 const descriptorError = ref('');
-const runError = ref('');
+const runErrors = ref<string[]>([]);
+const queryErrors = ref<string[]>([]);
 const running = ref(false);
 const confirmOpen = ref(false);
 const pendingRequest = ref<Invocation>();
@@ -31,6 +36,7 @@ interface ResultRow {
 const resultRows = ref<ResultRow[]>([]);
 const pathValues = ref<Record<string, string>>({});
 const queryInput = ref('');
+const queryExample = JSON.stringify({ page: '1', size: '20' });
 const bodyInput = ref('');
 const resultText = ref('');
 
@@ -66,12 +72,18 @@ const columns: DataTableColumns<Operation> = [
   {
     title: 'Action',
     key: 'action',
-    render: row =>
-      h(
-        NButton,
-        { size: 'small', disabled: running.value || confirmOpen.value, onClick: () => selectOperation(row) },
-        () => 'Select'
-      )
+    render: row => {
+      const disabled = loading.value || running.value || confirmOpen.value;
+      const isNihopiUsers = row.id === nihopiUsersOperationId && row.requiredAccess === 'read';
+      return h(NSpace, { wrap: false }, () => [
+        ...(isNihopiUsers
+          ? [h(NButton, { size: 'small', disabled, onClick: () => selectOperation(row, true) }, () => 'View users')]
+          : []),
+        h(NButton, { size: 'small', disabled, onClick: () => selectOperation(row) }, () =>
+          isNihopiUsers ? 'Try request' : 'Select'
+        )
+      ]);
+    }
   }
 ];
 
@@ -83,24 +95,26 @@ watch(
     loading.value = true;
     catalogError.value = '';
     descriptorError.value = '';
-    const [metadata, operationsResult] = await Promise.all([
-      getDescriptor(props.app.id, controller.signal),
-      getOperations(props.app.id, controller.signal)
-    ]);
+    descriptor.value = undefined;
+    const operationsResult = await getOperations(props.app.id, controller.signal);
+    if (controller.signal.aborted) return;
+    if (operationsResult.error) {
+      loading.value = false;
+      activeOperation.value = undefined;
+      catalog.value = [];
+      catalogError.value = operationsResult.error.message;
+      return;
+    }
+    const metadata = await getDescriptor(props.app.id, controller.signal);
     if (controller.signal.aborted) return;
     loading.value = false;
     descriptor.value = metadata.data ?? undefined;
     descriptorError.value = metadata.error?.message ?? '';
-    if (operationsResult.error) {
-      catalog.value = [];
-      activeOperation.value = undefined;
-      catalogError.value = operationsResult.error.message;
-      return;
-    }
     catalog.value = operationsResult.data.operations;
     const selected = catalog.value.find(operation => operation.id === activeOperation.value?.id);
     if (selected) {
       activeOperation.value = selected;
+      if (selected.requiredAccess !== 'read') showNihopiUsers.value = false;
     } else {
       activeOperation.value = undefined;
     }
@@ -108,14 +122,16 @@ watch(
   { immediate: true }
 );
 
-function selectOperation(operation: Operation) {
-  if (activeOperation.value?.id === operation.id) return;
+function selectOperation(operation: Operation, browseUsers = false) {
+  if (activeOperation.value?.id === operation.id && showNihopiUsers.value === browseUsers) return;
   activeOperation.value = operation;
+  showNihopiUsers.value = browseUsers;
   pathValues.value = {};
   queryInput.value = '';
   bodyInput.value = '';
   resultText.value = '';
-  runError.value = '';
+  runErrors.value = [];
+  queryErrors.value = [];
   resultRows.value = [];
 }
 
@@ -153,12 +169,22 @@ async function execute(operation: Operation, payload: Invocation) {
   running.value = true;
   resultText.value = '';
   resultRows.value = [];
-  runError.value = '';
+  runErrors.value = [];
+  queryErrors.value = [];
   const { data, error } = await invokeOperation(props.app.id, operation.id, payload);
   running.value = false;
   if (error) {
-    const fields = error.fields?.map(field => `${field.field} (${field.code})`).join(', ');
-    runError.value = fields ? `${error.message} ${fields}` : error.message;
+    const queryFields =
+      error.code === 'M0101'
+        ? error.fields?.filter(field => field.field === 'query' || field.field.startsWith('query.'))
+        : undefined;
+    if (queryFields?.length) {
+      queryErrors.value = describeMacpError({ ...error, fields: queryFields });
+      const remaining = error.fields?.filter(field => !queryFields.includes(field));
+      if (remaining?.length) runErrors.value = describeMacpError({ ...error, fields: remaining });
+    } else {
+      runErrors.value = describeMacpError(error);
+    }
     return;
   }
   if (operation.requiredAccess === 'write') {
@@ -176,7 +202,8 @@ async function execute(operation: Operation, payload: Invocation) {
 function submit() {
   const operation = activeOperation.value;
   if (!operation || running.value || confirmOpen.value) return;
-  runError.value = '';
+  runErrors.value = [];
+  queryErrors.value = [];
   try {
     const payload = prepareInvocation();
     if (operation.requiredAccess === 'read') {
@@ -189,7 +216,7 @@ function submit() {
     pendingRequest.value = { ...payload, idempotencyKey };
     confirmOpen.value = true;
   } catch (error) {
-    runError.value = error instanceof Error ? error.message : 'Could not prepare the operation.';
+    runErrors.value = [error instanceof Error ? error.message : 'Could not prepare the operation.'];
   }
 }
 
@@ -230,24 +257,38 @@ function confirmWrite() {
         :loading="loading"
         :row-key="row => row.id"
         :pagination="{ pageSize: 8 }"
-        :scroll-x="600"
+        :scroll-x="700"
       >
         <template #empty>
           <NEmpty :description="search ? 'No matching operations' : 'No operations available'" />
         </template>
       </NDataTable>
 
-      <NCard v-if="activeOperation" :title="activeOperation.name" size="small">
+      <NihopiUsersPanel
+        v-if="activeOperation && showNihopiUsers && !loading"
+        :app-id="app.id"
+        :operation-id="activeOperation.id"
+      />
+      <NCard v-else-if="activeOperation && !showNihopiUsers" :title="activeOperation.name" size="small">
         <NForm @submit.prevent="submit">
-          <NAlert v-if="runError" type="error" role="alert" class="mb-12px">{{ runError }}</NAlert>
+          <NAlert v-if="runErrors.length" type="error" role="alert" class="mb-12px">
+            <div v-for="(message, index) in runErrors" :key="index">{{ message }}</div>
+          </NAlert>
           <NFormItem v-for="key in pathKeys" :key="key" :label="key">
             <NInput v-model:value="pathValues[key]" :input-props="{ required: true }" />
           </NFormItem>
-          <NFormItem label="Query parameters" feedback="Optional JSON object with string values.">
+          <NFormItem label="Query parameters" :validation-status="queryErrors.length ? 'error' : undefined">
+            <template #feedback>
+              <div v-if="queryErrors.length" role="alert">
+                <div v-for="(message, index) in queryErrors" :key="index">{{ message }}</div>
+              </div>
+              <span v-else>Optional JSON object with string values.</span>
+            </template>
             <NInput
               v-model:value="queryInput"
               type="textarea"
-              placeholder='{"page":"1","size":"20"}'
+              :placeholder="queryExample"
+              :input-props="{ 'aria-label': 'Query parameters' }"
               :autosize="{ minRows: 2, maxRows: 6 }"
             />
           </NFormItem>
