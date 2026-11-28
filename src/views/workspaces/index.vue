@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { computed, h, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { NButton, NSpace, NTag } from 'naive-ui';
+import type { DataTableColumns } from 'naive-ui';
 import { createWorkspace } from '@/service/api/console';
 import type { Workspace } from '@/service/api/console';
 import { deleteWorkspace, updateWorkspace } from '@/service/api/console-admin';
@@ -13,7 +15,7 @@ import WorkspaceTeam from './modules/workspace-team.vue';
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
-const { workspaces, selected, select, loading, error, refresh } = useWorkspaceScope();
+const { workspaces, selected, select, loading, error, refresh } = useWorkspaceScope('all');
 const form = reactive({ name: '', slug: '', description: '' });
 const open = ref(false);
 const editing = ref<Workspace>();
@@ -21,6 +23,57 @@ const target = ref<Workspace>();
 const removeOpen = ref(false);
 const saveError = ref('');
 const saving = ref(false);
+
+const keyword = ref('');
+const filtered = computed(() => {
+  const search = keyword.value.trim().toLowerCase();
+  return workspaces.value.filter(row =>
+    `${row.name} ${row.slug} ${row.description ?? ''}`.toLowerCase().includes(search)
+  );
+});
+const columns: DataTableColumns<Workspace> = [
+  {
+    title: 'Workspace',
+    key: 'name',
+    minWidth: 210,
+    render: row =>
+      h('div', [
+        h(
+          NButton,
+          { text: true, type: 'primary', class: 'font-semibold', onClick: () => select(row.id) },
+          () => row.name
+        ),
+        h('div', { class: 'text-12px opacity-65' }, row.slug)
+      ])
+  },
+  {
+    title: 'Your role',
+    key: 'role',
+    width: 146,
+    render: row =>
+      h(NTag, { size: 'small', round: true, bordered: false, type: row.role === '1' ? 'info' : 'default' }, () =>
+        row.role === '1' ? 'Workspace lead' : 'Member'
+      )
+  },
+  { title: 'Apps', key: 'appCount', width: 95, render: row => row.appCount ?? '—' },
+  { title: 'Members', key: 'memberCount', width: 95, render: row => row.memberCount ?? '—' },
+  {
+    title: 'Actions',
+    key: 'actions',
+    width: 188,
+    render: row =>
+      h(NSpace, { size: 4, wrap: false }, () => [
+        h(NButton, { size: 'small', secondary: true, onClick: () => select(row.id) }, () =>
+          row.canManage ? 'Manage team' : 'Overview'
+        ),
+        h(NButton, { size: 'small', quaternary: true, onClick: () => showApps(row.id) }, () => 'View apps')
+      ])
+  }
+];
+
+function showApps(id: string) {
+  void router.push({ name: 'applications', query: { workspace: id } });
+}
 
 function openEditor(row?: Workspace) {
   editing.value = row;
@@ -69,40 +122,48 @@ function removed() {
       </NButton>
     </template>
     <NAlert v-if="error" type="error" role="alert">{{ error }}</NAlert>
-    <div class="workspace-grid">
-      <NCard :bordered="false" class="card-wrapper" title="Directory">
-        <NSpin :show="loading">
-          <nav v-if="workspaces.length" aria-label="Workspace directory" class="grid gap-8px">
-            <button
-              v-for="item in workspaces"
-              :key="item.id"
-              class="workspace-choice"
-              type="button"
-              :aria-current="selected?.id === item.id ? 'true' : undefined"
-              @click="select(item.id)"
-            >
-              <span class="workspace-mark"><SvgIcon icon="mdi:folder-outline" aria-hidden="true" /></span>
-              <span class="min-w-0 flex-1">
-                <strong class="block truncate">{{ item.name }}</strong>
-                <NText depth="3" class="block truncate text-12px">{{ item.slug }}</NText>
-              </span>
-              <SvgIcon icon="mdi:chevron-right" aria-hidden="true" />
-            </button>
-          </nav>
-          <NEmpty v-else description="No workspaces available" />
-        </NSpin>
+    <template v-if="!route.query.workspace">
+      <NCard :bordered="false" size="small" class="card-wrapper">
+        <NInput
+          v-model:value="keyword"
+          clearable
+          placeholder="Search workspaces"
+          :input-props="{ 'aria-label': 'Search workspaces' }"
+          class="w-320px max-w-full"
+        >
+          <template #prefix><SvgIcon icon="mdi:magnify" /></template>
+        </NInput>
       </NCard>
-      <div v-if="selected" class="min-w-0 grid gap-16px">
+      <NCard :bordered="false" size="small" class="card-wrapper" :title="`${filtered.length} workspaces`">
+        <NDataTable
+          size="small"
+          :columns="columns"
+          :data="filtered"
+          :loading="loading"
+          :row-key="row => row.id"
+          :scroll-x="735"
+          :pagination="{ pageSize: 15 }"
+        >
+          <template #empty>
+            <NEmpty :description="keyword ? 'No matching workspaces' : 'No workspaces available'" />
+          </template>
+        </NDataTable>
+      </NCard>
+    </template>
+    <template v-else-if="selected">
+      <div class="min-w-0 grid gap-16px">
         <NCard :bordered="false" class="card-wrapper">
           <div class="flex flex-wrap items-start justify-between gap-12px">
             <div>
-              <h2 class="m-0 text-23px font-semibold">{{ selected.name }}</h2>
+              <NButton text type="primary" @click="select(null)">
+                <template #icon><SvgIcon icon="mdi:arrow-left" /></template>
+                Back to workspaces
+              </NButton>
+              <h2 class="m-0 mt-8px text-23px font-semibold">{{ selected.name }}</h2>
               <NText depth="3">{{ selected.description || selected.slug }}</NText>
             </div>
             <NSpace>
-              <NButton secondary @click="router.push({ name: 'applications', query: { workspace: selected.id } })">
-                View apps
-              </NButton>
+              <NButton secondary @click="showApps(selected.id)">View apps</NButton>
               <NButton v-if="auth.userInfo.canManagePlatform" secondary @click="openEditor(selected)">Settings</NButton>
             </NSpace>
           </div>
@@ -120,10 +181,13 @@ function removed() {
         </NCard>
         <WorkspaceTeam v-if="selected.canManage" :key="selected.id" :workspace-id="selected.id" @changed="refresh" />
       </div>
-      <NCard v-else-if="workspaces.length" :bordered="false" class="card-wrapper">
-        <NEmpty description="Select an available workspace" />
-      </NCard>
-    </div>
+    </template>
+    <NCard v-else :bordered="false" class="card-wrapper">
+      <NSkeleton v-if="loading" height="76px" />
+      <NEmpty v-else description="Workspace unavailable">
+        <template #extra><NButton secondary @click="select(null)">Back to workspaces</NButton></template>
+      </NEmpty>
+    </NCard>
     <NDrawer v-model:show="open" :width="460" style="max-width: 100vw" :mask-closable="!saving" :close-on-esc="!saving">
       <NDrawerContent :title="editing ? 'Workspace settings' : 'Create workspace'" :closable="!saving">
         <NForm @submit.prevent="save">
@@ -173,42 +237,3 @@ function removed() {
     />
   </ConsolePage>
 </template>
-
-<style scoped>
-.workspace-grid {
-  display: grid;
-  gap: 16px;
-  align-items: start;
-  grid-template-columns: minmax(185px, 270px) minmax(0, 1fr);
-}
-.workspace-choice {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 9px;
-  border-radius: 9px;
-  border: 1px solid transparent;
-  text-align: left;
-}
-.workspace-choice:hover,
-.workspace-choice[aria-current='true'] {
-  background: color-mix(in srgb, rgb(var(--primary-color, 100 108 255)) 9%, transparent);
-  border-color: color-mix(in srgb, rgb(var(--primary-color, 100 108 255)) 18%, transparent);
-}
-.workspace-mark {
-  display: grid;
-  place-items: center;
-  flex: 0 0 33px;
-  height: 33px;
-  border-radius: 7px;
-  color: rgb(var(--primary-color, 100 108 255));
-  background: color-mix(in srgb, rgb(var(--primary-color, 100 108 255)) 12%, transparent);
-  font-size: 19px;
-}
-@media (max-width: 820px) {
-  .workspace-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-</style>

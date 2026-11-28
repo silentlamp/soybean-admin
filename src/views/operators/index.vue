@@ -26,6 +26,22 @@ const filters = ref({ search: '', role: '', status: '' });
 const { data, loading, error, refresh } = useConsoleQuery(signal =>
   auth.userInfo.canManagePlatform ? listOperators({ page: page.value, size, ...filters.value }, signal) : undefined
 );
+const statistics = computed(() => [
+  {
+    label: 'Total operators',
+    value: data.value?.summary.total,
+    icon: 'mdi:account-group-outline',
+    tone: 'text-primary'
+  },
+  {
+    label: 'Platform admins',
+    value: data.value?.summary.admins,
+    icon: 'mdi:shield-account-outline',
+    tone: 'text-info'
+  },
+  { label: 'Enabled', value: data.value?.summary.enabled, icon: 'mdi:account-check-outline', tone: 'text-success' },
+  { label: 'Disabled', value: data.value?.summary.disabled, icon: 'mdi:account-off-outline', tone: 'text-warning' }
+]);
 type EditorMode = 'create' | 'profile' | 'role' | 'password';
 const drawer = ref<EditorMode>('create');
 const open = ref(false);
@@ -204,14 +220,16 @@ const columns: DataTableColumns<Operator> = [
         Add operator
       </NButton>
     </template>
-    <NCard :bordered="false" class="card-wrapper">
-      <NGrid :cols="4" responsive="screen" item-responsive :x-gap="16" :y-gap="12">
-        <NGi span="2 m:1"><NStatistic label="Total operators" :value="data?.summary?.total ?? '—'" /></NGi>
-        <NGi span="2 m:1"><NStatistic label="Platform admins" :value="data?.summary?.admins ?? '—'" /></NGi>
-        <NGi span="2 m:1"><NStatistic label="Enabled" :value="data?.summary?.enabled ?? '—'" /></NGi>
-        <NGi span="2 m:1"><NStatistic label="Disabled" :value="data?.summary?.disabled ?? '—'" /></NGi>
-      </NGrid>
-    </NCard>
+    <NGrid :cols="4" responsive="screen" item-responsive :x-gap="16" :y-gap="12">
+      <NGi v-for="stat in statistics" :key="stat.label" span="2 l:1">
+        <NCard :bordered="false" size="small" class="card-wrapper">
+          <div class="flex items-center justify-between gap-8px">
+            <NStatistic :label="stat.label" :value="stat.value ?? '—'" />
+            <SvgIcon :icon="stat.icon" :class="stat.tone" class="shrink-0 text-26px" aria-hidden="true" />
+          </div>
+        </NCard>
+      </NGi>
+    </NGrid>
     <NCard title="Operator directory" :bordered="false" class="card-wrapper">
       <form class="mb-16px flex flex-wrap items-center gap-8px" @submit.prevent="search">
         <NInput

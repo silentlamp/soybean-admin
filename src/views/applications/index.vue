@@ -29,7 +29,9 @@ const status = computed(() =>
 const queryWorkspace = computed(() => (typeof route.query.workspace === 'string' ? route.query.workspace : ''));
 const searchDraft = ref(search.value);
 const page = ref(1);
-const size = 20;
+const size = ref(20);
+const pageSizes = [10, 20, 50, 100];
+const workspaceNames = computed(() => Object.fromEntries(workspaces.value.map(row => [row.id, row.name])));
 const editorOpen = ref(false);
 const workspacePickerOpen = ref(false);
 const registrationWorkspace = ref<string | null>(null);
@@ -58,7 +60,7 @@ const { data, error, loading, refresh } = useConsoleQuery(signal =>
     : listAppDirectory(
         {
           page: page.value,
-          size,
+          size: size.value,
           search: search.value,
           status: status.value ?? '',
           workspaceId: queryWorkspace.value
@@ -69,11 +71,21 @@ const { data, error, loading, refresh } = useConsoleQuery(signal =>
 watch(data, value => {
   if (!value) return;
   itemCount.value = value.totalElements;
-  page.value = Math.min(page.value, Math.max(1, Math.ceil(value.totalElements / size)));
+  page.value = Math.min(page.value, Math.max(1, Math.ceil(value.totalElements / size.value)));
 });
 
 function updateFilter(key: 'search' | 'status', value: string | null) {
   void router.replace({ query: { ...route.query, [key]: value || undefined } });
+}
+
+function resetFilters() {
+  searchDraft.value = '';
+  void router.replace({ query: { ...route.query, workspace: undefined, search: undefined, status: undefined } });
+}
+
+function changePageSize(value: number) {
+  page.value = 1;
+  size.value = value;
 }
 
 function openApp(app: Pick<DirectoryApp, 'id'>) {
@@ -158,86 +170,96 @@ const columns: DataTableColumns<DirectoryApp> = [
       {{ workspaceError }}
       <NButton text @click="refreshWorkspaces">Retry workspace list</NButton>
     </NAlert>
-    <AppDetails v-if="appId" :key="appId" :app-id="appId" @close="closeApp" @changed="refreshAll" />
-    <NCard v-else :bordered="false" class="card-wrapper">
-      <div class="mb-16px flex flex-wrap items-center justify-between gap-12px">
-        <div>
-          <h2 class="m-0 text-19px font-semibold">
-            {{ selected?.name || (queryWorkspace ? 'Workspace applications' : 'All applications') }}
-          </h2>
-          <NText v-if="data" depth="3">
-            {{ data.totalElements }} {{ search || status ? 'matching apps' : 'apps' }}
-          </NText>
-        </div>
-        <NButton secondary :loading="loading" @click="refreshAll">
-          <template #icon><SvgIcon icon="mdi:refresh" /></template>
-          Refresh
-        </NButton>
-      </div>
-      <form
-        class="mb-16px flex flex-wrap items-center gap-8px"
-        @submit.prevent="updateFilter('search', searchDraft.trim())"
-      >
-        <NInput
-          v-model:value="searchDraft"
-          maxlength="120"
-          clearable
-          placeholder="Search app, slug or workspace"
-          aria-label="Search applications"
-          class="w-260px max-w-full"
-          @clear="updateFilter('search', null)"
-        >
-          <template #prefix><SvgIcon icon="mdi:magnify" /></template>
-        </NInput>
-        <NButton secondary attr-type="submit">Search</NButton>
-        <NSelect
-          :value="queryWorkspace || null"
-          :options="options"
-          filterable
-          clearable
-          :loading="workspaceLoading"
-          placeholder="All workspaces"
-          aria-label="Workspace filter"
-          class="w-185px max-w-full"
-          @update:value="select"
-        />
-        <NSelect
-          :value="status"
-          :options="statusOptions"
-          clearable
-          placeholder="All statuses"
-          aria-label="Status filter"
-          class="w-135px max-w-full"
-          @update:value="updateFilter('status', $event)"
-        />
-      </form>
-      <NAlert v-if="error" type="error" role="alert" class="mb-12px">
-        {{ error }}
-        <NButton text @click="refresh">Retry</NButton>
-      </NAlert>
-      <NDataTable
-        remote
-        :columns="columns"
-        :data="data?.content ?? []"
-        :row-key="row => row.id"
-        :loading="loading"
-        :scroll-x="720"
-        :pagination="{ page, pageSize: size, itemCount }"
-        @update:page="page = $event"
-      >
-        <template #empty>
-          <NEmpty
-            :description="
-              error
-                ? 'Could not load applications'
-                : search || status || queryWorkspace
-                  ? 'No matching applications'
-                  : 'No applications available'
-            "
+    <AppDetails
+      v-if="appId"
+      :key="appId"
+      :app-id="appId"
+      :workspace-names="workspaceNames"
+      @close="closeApp"
+      @changed="refreshAll"
+    />
+    <template v-else>
+      <NCard :bordered="false" size="small" class="card-wrapper">
+        <form class="directory-filters" @submit.prevent="updateFilter('search', searchDraft.trim())">
+          <NInput
+            v-model:value="searchDraft"
+            maxlength="120"
+            clearable
+            placeholder="Search app, slug or workspace"
+            :input-props="{ 'aria-label': 'Search applications' }"
+            @clear="updateFilter('search', null)"
+          >
+            <template #prefix><SvgIcon icon="mdi:magnify" /></template>
+          </NInput>
+          <NSelect
+            :value="queryWorkspace || null"
+            :options="options"
+            filterable
+            clearable
+            :loading="workspaceLoading"
+            placeholder="All workspaces"
+            aria-label="Workspace filter"
+            @update:value="select"
           />
-        </template>
-      </NDataTable>
-    </NCard>
+          <NSelect
+            :value="status"
+            :options="statusOptions"
+            clearable
+            placeholder="All statuses"
+            aria-label="Status filter"
+            @update:value="updateFilter('status', $event)"
+          />
+          <NSpace :wrap="false">
+            <NButton @click="resetFilters">Reset</NButton>
+            <NButton type="primary" secondary attr-type="submit">Search</NButton>
+          </NSpace>
+        </form>
+      </NCard>
+      <NCard :bordered="false" size="small" class="card-wrapper">
+        <div class="mb-16px flex flex-wrap items-center justify-between gap-12px">
+          <div>
+            <h2 class="m-0 text-19px font-semibold">
+              {{ selected?.name || (queryWorkspace ? 'Workspace applications' : 'All applications') }}
+            </h2>
+            <NText v-if="data" depth="3">
+              {{ data.totalElements }} {{ search || status ? 'matching apps' : 'apps' }}
+            </NText>
+          </div>
+          <NButton secondary :loading="loading" @click="refreshAll">
+            <template #icon><SvgIcon icon="mdi:refresh" /></template>
+            Refresh
+          </NButton>
+        </div>
+        <NAlert v-if="error" type="error" role="alert" class="mb-12px">
+          {{ error }}
+          <NButton text @click="refresh">Retry</NButton>
+        </NAlert>
+        <NDataTable
+          remote
+          :columns="columns"
+          :data="data?.content ?? []"
+          :row-key="row => row.id"
+          :loading="loading"
+          size="small"
+          :scroll-x="720"
+          :pagination="{ page, pageSize: size, itemCount, showSizePicker: true, pageSizes }"
+          @update:page="page = $event"
+          @update:page-size="changePageSize"
+        >
+          <template #empty>
+            <NEmpty
+              :description="
+                error
+                  ? 'Could not load applications'
+                  : search || status || queryWorkspace
+                    ? 'No matching applications'
+                    : 'No applications available'
+              "
+            />
+          </template>
+        </NDataTable>
+      </NCard>
+    </template>
     <NModal
       v-model:show="workspacePickerOpen"
       preset="card"
@@ -266,3 +288,22 @@ const columns: DataTableColumns<DirectoryApp> = [
     />
   </ConsolePage>
 </template>
+
+<style scoped>
+.directory-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(140px, 1fr) minmax(130px, 0.7fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+@container (max-width: 750px) {
+  .directory-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width: 420px) {
+  .directory-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>
