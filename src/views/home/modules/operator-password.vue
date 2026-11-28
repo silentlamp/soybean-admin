@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue';
+import { validateOperatorPassword } from '@/utils/operator-password';
 import { fetchChangePassword } from '@/service/api/auth';
 import { useAuthStore } from '@/store/modules/auth';
 
@@ -10,12 +11,18 @@ const errorMessage = ref('');
 
 async function changePassword() {
   if (saving.value) return;
+  errorMessage.value =
+    validateOperatorPassword(form.currentPassword) || validateOperatorPassword(form.password, 'new-password');
+  if (errorMessage.value) return;
   if (form.password !== form.confirmation) {
     errorMessage.value = 'The new passwords must match.';
     return;
   }
+  if (form.password === form.currentPassword) {
+    errorMessage.value = 'Choose a password different from the current password.';
+    return;
+  }
   saving.value = true;
-  errorMessage.value = '';
   const { error } = await fetchChangePassword(form.currentPassword, form.password);
   saving.value = false;
   if (error) {
@@ -42,7 +49,7 @@ async function changePassword() {
         <NInput
           v-model:value="form.password"
           type="password"
-          :input-props="{ required: true, minlength: 12, autocomplete: 'new-password', 'aria-label': 'New password' }"
+          :input-props="{ required: true, autocomplete: 'new-password', 'aria-label': 'New password' }"
         />
       </NFormItem>
       <NFormItem label="Confirm new password">

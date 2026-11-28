@@ -1,13 +1,24 @@
 <script setup lang="ts">
-import { reactive } from 'vue';
+import { reactive, ref, watch } from 'vue';
+import { validateOperatorPassword } from '@/utils/operator-password';
 import { useAuthStore } from '@/store/modules/auth';
 
 const auth = useAuthStore();
 const form = reactive({ email: '', password: '' });
+const passwordError = ref('');
+
+watch(
+  () => form.password,
+  () => {
+    passwordError.value = '';
+  }
+);
 
 async function signIn() {
   const email = form.email.trim();
-  if (!email || !form.password || auth.loginLoading) return;
+  if (!email || auth.loginLoading) return;
+  passwordError.value = validateOperatorPassword(form.password);
+  if (passwordError.value) return;
   await auth.login(email, form.password);
 }
 </script>
@@ -30,7 +41,12 @@ async function signIn() {
         }"
       />
     </NFormItem>
-    <NFormItem label="Password" path="password">
+    <NFormItem
+      label="Password"
+      path="password"
+      :validation-status="passwordError ? 'error' : undefined"
+      :feedback="passwordError"
+    >
       <NInput
         v-model:value="form.password"
         type="password"
