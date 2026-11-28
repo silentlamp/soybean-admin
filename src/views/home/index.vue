@@ -8,6 +8,7 @@ import { useConsoleQuery, useWorkspaceScope } from '@/hooks/common/console';
 import ConsolePage from '@/components/console/console-page.vue';
 import { auditLabel, formatConsoleDate } from '@/components/console/labels';
 import OperatorPassword from './modules/operator-password.vue';
+import PortfolioCharts from './modules/portfolio-charts.vue';
 
 const auth = useAuthStore();
 const route = useRoute();
@@ -54,21 +55,62 @@ const {
   admin.value ? listAudit({ page: 1, size: 6, workspaceId: workspaceId.value }, signal) : undefined
 );
 const {
-  data: macpTotals,
-  error: macpError,
+  data: dailyActivity,
+  error: activityTrendError,
+  loading: activityTrendLoading,
   refresh: refreshMacp
-} = useConsoleQuery<{ success: number; failed: number }>(signal => {
+} = useConsoleQuery<{ days: { label: string; count: number }[]; succeeded: number; failed: number }>(signal => {
   if (!admin.value) return undefined;
-  const since = new Date(Date.now() - 7 * 86400000).toISOString();
-  const scope = { workspaceId: workspaceId.value, page: 1, size: 1, action: 'app.macp.invoke', since };
-  return Promise.all([listAudit({ ...scope, status: '1' }, signal), listAudit({ ...scope, status: '2' }, signal)]).then(
-    ([successful, failed]) => {
-      if (successful.error) return { data: null, error: successful.error };
-      if (failed.error) return { data: null, error: failed.error };
-      return { data: { success: successful.data.totalElements, failed: failed.data.totalElements }, error: null };
-    }
-  );
+  return loadActivityTrend(workspaceId.value, signal);
 });
+
+async function loadActivityTrend(workspace: string, signal: AbortSignal) {
+  const day = 86400000;
+  const now = new Date();
+  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 6 * day;
+  const format = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const dates = Array.from({ length: 7 }, (_, index) => start + index * day);
+  const activityDays: { label: string; count: number }[] = [];
+  for (let index = 0; index < dates.length; index += 3) {
+    const batch = dates.slice(index, index + 3);
+    const results = await Promise.all(
+      batch.map(date =>
+        listAudit(
+          {
+            workspaceId: workspace,
+            page: 1,
+            size: 1,
+            action: 'app.macp.invoke',
+            since: new Date(date).toISOString(),
+            until: new Date(date + day - 1).toISOString().replace('Z', '999Z')
+          },
+          signal
+        )
+      )
+    );
+    for (const [offset, result] of results.entries()) {
+      if (result.error) return { data: null, error: result.error };
+      activityDays.push({ label: format.format(batch[offset]), count: result.data.totalElements });
+    }
+  }
+  const scope = {
+    workspaceId: workspace,
+    page: 1,
+    size: 1,
+    action: 'app.macp.invoke',
+    since: new Date(start).toISOString()
+  };
+  const [succeeded, failed] = await Promise.all([
+    listAudit({ ...scope, status: '1' }, signal),
+    listAudit({ ...scope, status: '2' }, signal)
+  ]);
+  if (succeeded.error) return { data: null, error: succeeded.error };
+  if (failed.error) return { data: null, error: failed.error };
+  return {
+    data: { days: activityDays, succeeded: succeeded.data.totalElements, failed: failed.data.totalElements },
+    error: null
+  };
+}
 const metricCards = computed(() =>
   [
     {
@@ -200,53 +242,18 @@ function refreshDashboard() {
         <NEmpty v-else-if="!appsLoading && !appError" description="No applications available" />
       </NSpin>
     </NCard>
-    <section class="summary-grid">
-      <div class="grid gap-16px">
-        <NCard title="Application status" :bordered="false" class="card-wrapper">
-          <template #header-extra>
-            <RouterLink :to="{ name: 'applications', query: scopeQuery }" class="console-link">Manage apps</RouterLink>
-          </template>
-          <NEmpty
-            v-if="totalApps === undefined || totalApps === 0"
-            :description="totalApps === 0 ? 'No apps in this scope' : 'App status unavailable'"
-            class="py-24px"
-          />
-          <template v-else>
-            <div class="my-12px flex items-end justify-between">
-              <div>
-                <strong class="text-30px">{{ enabledApps ?? '—' }}</strong>
-                <NText depth="3" class="ml-6px">of {{ totalApps }} enabled</NText>
-              </div>
-            </div>
-            <NProgress
-              type="line"
-              :percentage="((enabledApps ?? 0) * 100) / totalApps"
-              :show-indicator="false"
-              status="success"
-              :height="10"
-            />
-            <div class="mt-18px flex flex-wrap gap-18px">
-              <NText depth="3">
-                <span class="legend enabled" />
-                Enabled {{ enabledApps }}
-              </NText>
-              <NText depth="3">
-                <span class="legend paused" />
-                Disabled {{ pausedApps }}
-              </NText>
-            </div>
-          </template>
-        </NCard>
-        <NCard v-if="admin" title="MACP activity" :bordered="false" class="card-wrapper">
-          <template #header-extra><NText depth="3" class="text-12px">Last 7 days</NText></template>
-          <NAlert v-if="macpError" type="error" role="alert">{{ macpError }}</NAlert>
-          <div v-else class="grid grid-cols-3 gap-12px">
-            <NStatistic label="Invocations" :value="macpTotals ? macpTotals.success + macpTotals.failed : '—'" />
-            <NStatistic label="Succeeded" :value="macpTotals?.success ?? '—'" />
-            <NStatistic label="Failed" :value="macpTotals?.failed ?? '—'" />
-          </div>
-        </NCard>
-      </div>
+    <PortfolioCharts
+      :admin="admin"
+      :enabled="enabledApps"
+      :disabled="pausedApps"
+      :loading="appsLoading"
+      :activity="dailyActivity?.days"
+      :succeeded="dailyActivity?.succeeded"
+      :failed="dailyActivity?.failed"
+      :activity-error="activityTrendError"
+      :activity-loading="activityTrendLoading"
+    />
+    <section class="summary-grid" :class="{ 'summary-grid--solo': !admin }">
       <NCard v-if="admin" title="Recent activity" :bordered="false" class="card-wrapper">
         <template #header-extra>
           <RouterLink :to="{ name: 'audit', query: scopeQuery }" class="console-link">Audit log</RouterLink>
@@ -269,15 +276,14 @@ function refreshDashboard() {
           <NEmpty v-else description="No activity to show" class="py-24px" />
         </NSpin>
       </NCard>
-      <NCard v-else-if="selected" title="Workspace access" :bordered="false" class="card-wrapper">
-        <p v-if="selected" class="mt-0">
-          Your role is
-          <strong>{{ selected.role === '1' ? 'Workspace lead' : 'Member' }}</strong>
-          in {{ selected.name }}.
-        </p>
-        <RouterLink v-if="selected" :to="{ name: 'workspaces', query: scopeQuery }" class="console-link">
-          Open workspace
-        </RouterLink>
+      <NCard title="Quick actions" :bordered="false" class="card-wrapper">
+        <div class="grid gap-8px">
+          <NButton secondary @click="router.push({ name: 'applications', query: scopeQuery })">
+            Manage applications
+          </NButton>
+          <NButton @click="router.push({ name: 'workspaces', query: scopeQuery })">Browse workspaces</NButton>
+          <NButton v-if="admin" @click="router.push({ name: 'operators' })">Manage operators</NButton>
+        </div>
       </NCard>
     </section>
   </ConsolePage>
@@ -368,22 +374,12 @@ function refreshDashboard() {
   gap: 16px;
   align-items: start;
 }
+.summary-grid--solo {
+  grid-template-columns: minmax(0, 1fr);
+}
 .console-link {
   color: rgb(var(--primary-color, 100 108 255));
   font-weight: 550;
-}
-.legend {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 100%;
-  margin-right: 4px;
-}
-.legend.enabled {
-  background: #36ad6a;
-}
-.legend.paused {
-  background: #b1b4bf;
 }
 @container (max-width: 740px) {
   .metric-grid {
