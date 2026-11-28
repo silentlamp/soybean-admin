@@ -205,18 +205,28 @@ function refreshDashboard() {
         <SvgIcon icon="mdi:arrow-top-right" aria-hidden="true" class="metric-arrow" />
       </RouterLink>
     </section>
+    <PortfolioCharts
+      :admin="admin"
+      :enabled="enabledApps"
+      :disabled="pausedApps"
+      :loading="appsLoading"
+      :activity="dailyActivity?.days"
+      :succeeded="dailyActivity?.succeeded"
+      :failed="dailyActivity?.failed"
+      :activity-error="activityTrendError"
+      :activity-loading="activityTrendLoading"
+    />
     <NCard title="Applications" :bordered="false" class="card-wrapper">
       <template #header-extra>
         <RouterLink :to="{ name: 'applications', query: scopeQuery }" class="console-link">Open directory</RouterLink>
       </template>
-      <form class="mb-14px flex flex-wrap items-center gap-8px" @submit.prevent="findApps">
+      <form class="app-search" @submit.prevent="findApps">
         <NInput
           v-model:value="appSearch"
           maxlength="120"
           clearable
           placeholder="Search app, slug or workspace"
           aria-label="Find an application"
-          class="w-280px max-w-full"
         >
           <template #prefix><SvgIcon icon="mdi:magnify" /></template>
         </NInput>
@@ -242,17 +252,6 @@ function refreshDashboard() {
         <NEmpty v-else-if="!appsLoading && !appError" description="No applications available" />
       </NSpin>
     </NCard>
-    <PortfolioCharts
-      :admin="admin"
-      :enabled="enabledApps"
-      :disabled="pausedApps"
-      :loading="appsLoading"
-      :activity="dailyActivity?.days"
-      :succeeded="dailyActivity?.succeeded"
-      :failed="dailyActivity?.failed"
-      :activity-error="activityTrendError"
-      :activity-loading="activityTrendLoading"
-    />
     <section class="summary-grid" :class="{ 'summary-grid--solo': !admin }">
       <NCard v-if="admin" title="Recent activity" :bordered="false" class="card-wrapper">
         <template #header-extra>
@@ -290,9 +289,16 @@ function refreshDashboard() {
 </template>
 
 <style scoped>
+.app-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
 .app-launchers {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
   gap: 10px;
 }
 .app-launcher {
