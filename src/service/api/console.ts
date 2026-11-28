@@ -37,7 +37,7 @@ export interface Operation {
 }
 
 export interface Invocation {
-  pathParameters: Record<string, string>;
+  pathParameters?: Record<string, string>;
   query?: Record<string, string>;
   body?: unknown;
   idempotencyKey?: string;
@@ -71,10 +71,16 @@ export function getOperations(appId: string, signal: AbortSignal) {
   return request<{ operations: Operation[] }>({ url: `/apps/${encodeURIComponent(appId)}/macp/operations`, signal });
 }
 
-export function invokeOperation(appId: string, operationId: string, data: Invocation) {
-  return request<unknown>({
+export function invokeOperation<T = unknown>(
+  appId: string,
+  operationId: string,
+  data: Invocation,
+  signal?: AbortSignal
+) {
+  return request<T>({
     url: `/apps/${encodeURIComponent(appId)}/macp/operations/${encodeURIComponent(operationId)}/invoke`,
     method: 'POST',
-    data
+    data,
+    signal
   });
 }
