@@ -5,6 +5,7 @@ import type { DataTableColumns } from 'naive-ui';
 import { getDescriptor, getOperations, invokeOperation } from '@/service/api/console';
 import type { Descriptor, Invocation, ManagedApp, Operation } from '@/service/api/console';
 import { describeMacpError } from '@/service/api/macp-errors';
+import NihopiReportsPanel from './nihopi-reports-panel.vue';
 import NihopiUsersPanel from './nihopi-users-panel.vue';
 
 defineOptions({ name: 'MacpOperationPanel' });
@@ -15,8 +16,14 @@ const emit = defineEmits<{ close: [] }>();
 const catalog = ref<Operation[]>([]);
 const descriptor = ref<Descriptor>();
 const activeOperation = ref<Operation>();
-const showNihopiUsers = ref(false);
+const showNihopiPanel = ref(false);
 const nihopiUsersOperationId = 'nihopi.users.list';
+const nihopiPanels: Record<string, string> = {
+  [nihopiUsersOperationId]: 'View users',
+  'nihopi.lessons.reports.list': 'View lesson reports',
+  'nihopi.imports.runs.list': 'View import runs',
+  'nihopi.finance.revenue.read': 'View revenue'
+};
 const search = ref('');
 const revision = ref(0);
 const loading = ref(false);
@@ -74,13 +81,13 @@ const columns: DataTableColumns<Operation> = [
     key: 'action',
     render: row => {
       const disabled = loading.value || running.value || confirmOpen.value;
-      const isNihopiUsers = row.id === nihopiUsersOperationId && row.requiredAccess === 'read';
+      const label = row.requiredAccess === 'read' ? nihopiPanels[row.id] : undefined;
       return h(NSpace, { wrap: false }, () => [
-        ...(isNihopiUsers
-          ? [h(NButton, { size: 'small', disabled, onClick: () => selectOperation(row, true) }, () => 'View users')]
+        ...(label
+          ? [h(NButton, { size: 'small', disabled, onClick: () => selectOperation(row, true) }, () => label)]
           : []),
         h(NButton, { size: 'small', disabled, onClick: () => selectOperation(row) }, () =>
-          isNihopiUsers ? 'Try request' : 'Select'
+          label ? 'Try request' : 'Select'
         )
       ]);
     }
@@ -114,18 +121,19 @@ watch(
     const selected = catalog.value.find(operation => operation.id === activeOperation.value?.id);
     if (selected) {
       activeOperation.value = selected;
-      if (selected.requiredAccess !== 'read') showNihopiUsers.value = false;
+      if (selected.requiredAccess !== 'read') showNihopiPanel.value = false;
     } else {
       activeOperation.value = undefined;
+      showNihopiPanel.value = false;
     }
   },
   { immediate: true }
 );
 
-function selectOperation(operation: Operation, browseUsers = false) {
-  if (activeOperation.value?.id === operation.id && showNihopiUsers.value === browseUsers) return;
+function selectOperation(operation: Operation, browsePanel = false) {
+  if (activeOperation.value?.id === operation.id && showNihopiPanel.value === browsePanel) return;
   activeOperation.value = operation;
-  showNihopiUsers.value = browseUsers;
+  showNihopiPanel.value = browsePanel;
   pathValues.value = {};
   queryInput.value = '';
   bodyInput.value = '';
@@ -265,11 +273,18 @@ function confirmWrite() {
       </NDataTable>
 
       <NihopiUsersPanel
-        v-if="activeOperation && showNihopiUsers && !loading"
+        v-if="activeOperation?.id === nihopiUsersOperationId && showNihopiPanel && !loading"
         :app-id="app.id"
         :operation-id="activeOperation.id"
       />
-      <NCard v-else-if="activeOperation && !showNihopiUsers" :title="activeOperation.name" size="small">
+      <NihopiReportsPanel
+        v-else-if="activeOperation && showNihopiPanel && !loading"
+        :key="activeOperation.id"
+        :app-id="app.id"
+        :operation-id="activeOperation.id"
+        :title="activeOperation.name"
+      />
+      <NCard v-else-if="activeOperation && !showNihopiPanel" :title="activeOperation.name" size="small">
         <NForm @submit.prevent="submit">
           <NAlert v-if="runErrors.length" type="error" role="alert" class="mb-12px">
             <div v-for="(message, index) in runErrors" :key="index">{{ message }}</div>
