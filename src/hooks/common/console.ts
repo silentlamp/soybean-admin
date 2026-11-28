@@ -58,7 +58,7 @@ export async function allPages<T>(
   return { data: null, error: { code: 'cancelled', message: 'Request cancelled.' } };
 }
 
-export function useWorkspaceScope() {
+export function useWorkspaceScope(mode: 'workspace' | 'all' = 'workspace') {
   const route = useRoute();
   const router = useRouter();
   const auth = useAuthStore();
@@ -78,6 +78,7 @@ export function useWorkspaceScope() {
   const selected = computed(() => {
     const id = route.query.workspace;
     if (typeof id === 'string') return cache.value.find(row => row.id === id);
+    if (mode === 'all') return undefined;
     return (
       cache.value.find(row => row.id === storedId.value) ??
       cache.value.find(row => (row.appCount ?? 0) > 0) ??
@@ -87,14 +88,14 @@ export function useWorkspaceScope() {
   watch(
     () => selected.value?.id,
     id => {
-      if (!id) return;
+      if (!id || mode === 'all') return;
       storedId.value = id;
       sessionStorage.setItem(storageKey.value, id);
     }
   );
   const options = computed(() => cache.value.map(row => ({ label: row.name, value: row.id })));
-  function select(id: string) {
-    void router.replace({ query: { ...route.query, workspace: id, app: undefined } });
+  function select(id: string | null) {
+    void router.replace({ query: { ...route.query, workspace: id || undefined, app: undefined } });
   }
   return {
     workspaces: cache,

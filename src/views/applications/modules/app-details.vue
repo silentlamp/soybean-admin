@@ -56,7 +56,7 @@ function deleted() {
         <div class="min-w-0">
           <NButton text type="primary" @click="emit('close')">
             <template #icon><SvgIcon icon="mdi:arrow-left" /></template>
-            All applications
+            Back to applications
           </NButton>
           <div class="mt-8px flex flex-wrap items-center gap-10px">
             <h2 class="m-0 text-24px font-semibold">{{ app.name }}</h2>

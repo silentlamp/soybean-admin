@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { h, reactive, ref, watch } from 'vue';
+import { computed, h, reactive, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { NButton, NTag } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import { listAudit } from '@/service/api/console-admin';
@@ -8,30 +9,26 @@ import { useConsoleQuery, useWorkspaceScope } from '@/hooks/common/console';
 import ConsolePage from '@/components/console/console-page.vue';
 import { auditLabel, formatConsoleDate } from '@/components/console/labels';
 
-const { selected, options, select, loading: workspaceLoading } = useWorkspaceScope();
+const route = useRoute();
+const { options, select, loading: workspaceLoading } = useWorkspaceScope('all');
+const workspaceId = computed(() => (typeof route.query.workspace === 'string' ? route.query.workspace : ''));
 const page = ref(1);
 const size = 20;
 const draft = reactive({ action: '', status: null as string | null });
 const filters = ref({ action: '', status: '' });
 const details = ref<AuditEntry>();
 const open = ref(false);
-const scope = ref<'all' | 'workspace'>('workspace');
 
 watch(
-  [() => selected.value?.id, scope],
+  workspaceId,
   () => {
     page.value = 1;
   },
   { flush: 'sync' }
 );
-const { data, loading, error, refresh } = useConsoleQuery(signal => {
-  const id = selected.value?.id;
-  if (scope.value === 'workspace' && !id) return undefined;
-  return listAudit(
-    { ...filters.value, page: page.value, size, workspaceId: scope.value === 'workspace' ? id! : '' },
-    signal
-  );
-});
+const { data, loading, error, refresh } = useConsoleQuery(signal =>
+  listAudit({ ...filters.value, page: page.value, size, workspaceId: workspaceId.value }, signal)
+);
 
 function search() {
   page.value = 1;
@@ -93,23 +90,14 @@ const columns: DataTableColumns<AuditEntry> = [
     <NCard :bordered="false" class="card-wrapper">
       <form class="mb-16px flex flex-wrap items-center gap-8px" @submit.prevent="search">
         <NSelect
-          v-model:value="scope"
-          :options="[
-            { label: 'Workspace', value: 'workspace' },
-            { label: 'All events', value: 'all' }
-          ]"
-          aria-label="Audit scope"
-          class="w-145px"
-        />
-        <NSelect
-          v-if="scope === 'workspace'"
-          :value="selected?.id"
+          :value="workspaceId || null"
           :options="options"
           :loading="workspaceLoading"
           filterable
-          placeholder="Select workspace"
-          aria-label="Workspace"
-          class="w-180px"
+          clearable
+          placeholder="All workspaces"
+          aria-label="Workspace filter"
+          class="w-185px"
           @update:value="select"
         />
         <NInput
