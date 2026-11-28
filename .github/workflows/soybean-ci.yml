@@ -1,0 +1,27 @@
+name: Soybean CI
+
+on:
+  push:
+    branches: [all-in-one-admin]
+  pull_request:
+    branches: [all-in-one-admin]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - run: |
+          npm install --global corepack
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm build
